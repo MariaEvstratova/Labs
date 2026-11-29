@@ -2,15 +2,16 @@
 #define TRIE_H
 
 #include <map>
+#include <memory>
 #include <string>
 
 struct Node {
-    std::map<char, Node*> children;
-    bool isEnd;
+    std::map<unsigned char, std::unique_ptr<Node>> children;
+    bool isEnd = false;
 };
 
 class Trie {
-    Node* root;
+    std::unique_ptr<Node> root;
     int count;
 public:
     using size_type = std::size_t;
@@ -24,7 +25,6 @@ public:
     Trie& operator=(const Trie& other);
     Trie& operator=(Trie&& other) noexcept;
 
-    // --- базовые методы ---
     void insert(std::string_view s);
     bool contains(std::string_view s) const;
     bool erase(std::string_view s);

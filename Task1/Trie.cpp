@@ -2,24 +2,14 @@
 #include <string>
 #include <ostream>
 
-void delete_node(Node* node) {
-    if (!node) {
-        return;
-    }
-    for (auto& p: node->children) {
-        delete_node(p.second);
-    }
-    delete node;
-}
-
-Node* clone(const Node* node) {
+std::unique_ptr<Node> clone(const Node* node) {
     if (!node) {
         return nullptr;
     }
-    Node* copy = new Node();
+    auto copy = std::make_unique<Node>();
     copy->isEnd = node->isEnd;
     for (const auto& p: node->children) {
-        copy->children[p.first] = clone(p.second);
+        copy->children[p.first] = clone(p.second.get());
     }
     return copy;
 }
@@ -30,7 +20,7 @@ int count_words_from_that_node(const Node* node) {
     }
     int count = node->isEnd;
     for (const auto& p: node->children) {
-        count += count_words_from_that_node(p.second);
+        count += count_words_from_that_node(p.second.get());
     }
     return count;
 }
@@ -45,7 +35,7 @@ void add_words_from_that_node(std::vector<std::string>& words, Node* node, std::
             return;
         }
         buffer.push_back(p.first);
-        add_words_from_that_node(words, p.second, buffer, limit);
+        add_words_from_that_node(words, p.second.get(), buffer, limit);
         buffer.pop_back();
     }
 }
@@ -72,7 +62,7 @@ bool is_equal(Node* a, Node* b) {
         if (comp == b->children.end()) {
             return false;
         }
-        if (!is_equal(p.second, comp->second)) {
+        if (!is_equal(p.second.get(), comp->second.get())) {
             return false;
         }
     }
@@ -87,40 +77,37 @@ std::ostream& print_trie(std::ostream& os, Node* root, std::string& buffer) {
     }
     for (const auto& p: cur_node->children) {
         buffer.push_back(p.first);
-        print_trie(os, p.second, buffer);
+        print_trie(os, p.second.get(), buffer);
         buffer.pop_back();
     }
     return os;
 }
 
 Trie::Trie() {
-    root = new Node();
+    root = std::make_unique<Node>();
     count = 0;
 };
 
-Trie::~Trie() {
-    delete_node(root);
-};
+Trie::~Trie() = default;
 
 Trie::Trie(const Trie& other) {
-    root = clone(other.root);
+    root = clone(other.root.get());
     count = other.count;
 };
 
 Trie::Trie(Trie&& other) noexcept {
     root = std::move(other.root);
-    count = std::move(other.count);
-    other.root = nullptr;
+    count = other.count;
     other.count = 0;
 }
 
 Trie& Trie::operator=(const Trie& other) {
-    if (this == &other) {
-        return *this;
+    if (this != &other) {
+        Trie tmp(other);
+        std::swap(root, tmp.root);
+        std::swap(count, tmp.count);
     }
-    delete_node(root);
-    root = clone(other.root);
-    count = other.count;
+
     return *this;
 }
 
@@ -128,21 +115,19 @@ Trie& Trie::operator=(Trie&& other) noexcept {
     if (this == &other) {
         return *this;
     }
-    delete_node(root);
     root = std::move(other.root);
-    count = std::move(other.count);
-    other.root = nullptr;
+    count = other.count;
     other.count = 0;
     return *this;
 }
 
 void Trie::insert(std::string_view s) {
-    Node* cur_node = root;
+    Node* cur_node = root.get();
     for (unsigned char c : s) {
         if (cur_node->children.find(c) == cur_node->children.end()) {
-            cur_node->children[c] = new Node();
+            cur_node->children[c] = std::make_unique<Node>();
         }
-        cur_node = cur_node->children[c];
+        cur_node = cur_node->children[c].get();
     }
     if (!cur_node->isEnd) {
         cur_node->isEnd = true;
@@ -154,12 +139,12 @@ bool Trie::contains(std::string_view s) const {
     if (count == 0) {
         return false;
     }
-    Node* cur_node = root;
+    Node* cur_node = root.get();
     for (unsigned char c : s) {
         if (cur_node->children.find(c) == cur_node->children.end()) {
             return false;
         }
-        cur_node = cur_node->children[c];
+        cur_node = cur_node->children[c].get();
     }
     if (!cur_node->isEnd) {
         return false;
@@ -171,10 +156,10 @@ bool Trie::erase(std::string_view s) {
     if (!contains(s)) {
         return false;
     }
-    Node* cur_node = root;
+    Node* cur_node = root.get();
     std::vector<std::pair<unsigned char, Node*>> path;
     for (unsigned char c : s) {
-        cur_node = cur_node->children[c];
+        cur_node = cur_node->children[c].get();
         path.push_back({c, cur_node});
     }
     if (cur_node->isEnd) {
@@ -186,12 +171,11 @@ bool Trie::erase(std::string_view s) {
             if (!path[i].second->isEnd && path[i].second->children.empty()) {
                 Node* parent;
                 if (i == 0) {
-                    parent = root;
+                    parent = root.get();
                 } else {
                     parent = path[i - 1].second;
                 }
                 parent->children.erase(path[i].first);
-                delete path[i].second;
             } else {
                 break;
             }
@@ -201,12 +185,12 @@ bool Trie::erase(std::string_view s) {
 }
 
 Trie::size_type Trie::prefix_count(std::string_view pref) const {
-    Node* cur_node = root;
+    Node* cur_node = root.get();
     for (const auto& c : pref) {
         if (cur_node->children.find(c) == cur_node->children.end()) {
             return false;
         }
-        cur_node = cur_node->children[c];
+        cur_node = cur_node->children[c].get();
     }
 
     return static_cast<size_type>(count_words_from_that_node(cur_node));
@@ -214,20 +198,19 @@ Trie::size_type Trie::prefix_count(std::string_view pref) const {
 
 std::vector<std::string> Trie::words_with_prefix(std::string pref, size_type limit) const {
     std::vector<std::string> words;
-    Node* cur_node = root;
+    Node* cur_node = root.get();
     for (const auto& c: pref) {
         if (cur_node->children.find(c) == cur_node->children.end()) {
             return words;
         }
-        cur_node = cur_node->children[c];
+        cur_node = cur_node->children[c].get();
     }
     add_words_from_that_node(words, cur_node, pref, limit);
     return words;
 }
 
 void Trie::clear() {
-    delete_node(root);
-    root = new Node();
+    root = std::make_unique<Node>();
     count = 0;
 }
 
@@ -243,7 +226,7 @@ bool Trie::operator==(const Trie& other) const {
     if (this->count != other.count) {
         return false;
     }
-    return is_equal(root, other.root);
+    return is_equal(root.get(), other.root.get());
 }
 
 bool Trie::operator!=(const Trie& other) const {
@@ -252,5 +235,5 @@ bool Trie::operator!=(const Trie& other) const {
 
 std::ostream& operator<<(std::ostream& os, const Trie& trie) {
     std::string buffer;
-    return print_trie(os, trie.root, buffer);
+    return print_trie(os, trie.root.get(), buffer);
 }
